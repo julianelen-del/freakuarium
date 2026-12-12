@@ -10,17 +10,28 @@ window.Pecera = window.Pecera || {};
   const CHAT_KEY = 'pecera_chat_log_v1';
   const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('pecera_mutante_chat') : null;
 
+  let clientId = '';
+  try {
+    clientId = sessionStorage.getItem('pecera_client_id') || '';
+    if (!clientId) {
+      clientId = 'c_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+      sessionStorage.setItem('pecera_client_id', clientId);
+    }
+  } catch { clientId = 'c_' + Math.random().toString(36).slice(2, 10); }
+
   let chatLog = [];
   try { chatLog = JSON.parse(localStorage.getItem(CHAT_KEY) || '[]'); } catch {}
   if (!chatLog.length) chatLog = [{ room: 'global', user: 'Sistema', text: '¡Bienvenido al chat de Freakuarium! Respeto mutante.' }];
 
   const urlSala = new URLSearchParams(location.search).get('sala');
   let currentRoom = urlSala ? 'privada' : 'personal', modalRoom = urlSala ? 'privada' : 'global';
-  let roomCode = urlSala || 'arrecife-1', roomRule = 'peaceful', lastChatMs = 0, pollTimer = null;
-  let lastPostalUrl = '', directorMode = false, recorder = null, recChunks = [], recCanvas = null, recCtx = null, onlineErr = '';
+  let roomCode = urlSala || 'arrecife-1', roomRule = 'peaceful', lastChatMs = 0, pollTimer = null, roomSyncTimer = null;
+  let lastPostalUrl = '', directorMode = false, recorder = null, recChunks = [], recCanvas = null, recCtx = null, onlineErr = '', salasErr = '';
+  const remotePeers = new Map();
 
   function activeRoomId() {
-    if (modalRoom === 'privada') return 'priv_' + (roomCode || 'arrecife-1').toLowerCase().replace(/[^a-z0-9-_]/g, '');
+    const r = currentRoom !== 'personal' ? currentRoom : modalRoom;
+    if (r === 'privada') return 'priv_' + (roomCode || 'arrecife-1').toLowerCase().replace(/[^a-z0-9-_]/g, '');
     return 'global';
   }
   function normalizeText(s) { return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, ''); }
@@ -34,12 +45,50 @@ window.Pecera = window.Pecera || {};
   }
   function saveChatLocal() { try { localStorage.setItem(CHAT_KEY, JSON.stringify(chatLog.slice(-60))); } catch {} }
 
+  function pruneRemotePeers() {
+    const now = Date.now();
+    for (const [cid, peer] of remotePeers.entries()) {
+      if (now - peer.ts > 26000 || peer.room !== activeRoomId()) remotePeers.delete(cid);
+    }
+  }
+
+  function getRemoteFishesSnapshot() {
+    if (currentRoom === 'personal') return [];
+    pruneRemotePeers();
+    const out = [];
+    for (const [cid, peer] of remotePeers.entries()) {
+      if (cid === clientId || !Array.isArray(peer.fishes)) continue;
+      for (const f of peer.fishes) {
+        if (!f || !f.genome) continue;
+        out.push(Object.assign({}, f, {
+          remoteKey: `${cid}__${f.id || f.name}`,
+          owner: peer.owner || 'Amigo'
+        }));
+        if (out.length >= 18) return out;
+      }
+    }
+    return out;
+  }
+
+  function getRoomBadgeInfo() {
+    pruneRemotePeers();
+    return {
+      active: currentRoom !== 'personal',
+      roomType: currentRoom,
+      roomCode: (roomCode || 'arrecife-1').trim(),
+      peerCount: 1 + remotePeers.size,
+      err: salasErr
+    };
+  }
+
   function renderChat(customStatus) {
     const box = document.getElementById('soc-chat-log'), st = document.getElementById('soc-status');
     const code = (roomCode || 'arrecife-1').trim();
-    if (st) st.textContent = customStatus || onlineErr || (modalRoom === 'privada'
-      ? `🟢 Sala Privada "${code}" en vivo · Pasale este código a tus amigos (Salas/Chat → Sala Privada) o tocá 🔗 Copiar Invitación.`
-      : `🟢 Sala Pública Global en vivo`);
+    pruneRemotePeers();
+    const nPeers = 1 + remotePeers.size;
+    if (st) st.textContent = customStatus || onlineErr || salasErr || (modalRoom === 'privada'
+      ? `🟢 Sala Privada "${code}" en vivo · 👥 ${nPeers} pecera(s) nadando juntas · Tocá 🔗 Copiar Invitación o 🏠 Salir de Sala.`
+      : `🟢 Sala Pública Global en vivo · 👥 ${nPeers} pecera(s) nadando juntas · Cerrá con ✕ para mirar la pecera o 🏠 Salir de Sala.`);
     if (!box) return;
     const rid = activeRoomId();
     const list = chatLog.filter(m => (!m.room || m.room === rid || m.room === 'all') && !mutedUsers.has(m.user));
@@ -53,11 +102,100 @@ window.Pecera = window.Pecera || {};
     box.scrollTop = box.scrollHeight;
   }
 
-  if (bc) bc.onmessage = e => { if (e.data?.user && e.data?.text) { chatLog.push(e.data); if (chatLog.length > 60) chatLog.shift(); saveChatLocal(); renderChat(); } };
+  if (bc) bc.onmessage = e => {
+    const d = e.data;
+    if (!d) return;
+    if (d.type === 'room_sync' && d.clientId && d.clientId !== clientId && d.room === activeRoomId() && currentRoom !== 'personal') {
+      remotePeers.set(d.clientId, { room: d.room, owner: d.owner, fishes: d.fishes || [], ts: Date.now() });
+      return;
+    }
+    if (d.type === 'room_leave' && d.clientId) {
+      remotePeers.delete(d.clientId);
+      return;
+    }
+    if (d.user && d.text) {
+      chatLog.push(d); if (chatLog.length > 60) chatLog.shift(); saveChatLocal(); renderChat();
+    }
+  };
 
   function sbHeaders(extra) {
     return Object.assign({ apikey: SUPABASE_CFG.anonKey, Authorization: 'Bearer ' + SUPABASE_CFG.anonKey }, extra || {});
   }
+
+  async function syncRoomOnce() {
+    if (currentRoom === 'personal') return;
+    const room = activeRoomId();
+    const owner = (document.getElementById('soc-nick')?.value || '').trim() || (Pecera.API?.getCreator?.() || 'Jugador');
+    const localStates = Pecera.API?.getLocalFishStates ? Pecera.API.getLocalFishStates() : [];
+    const rowId = `${room}__${clientId}`;
+
+    if (bc) bc.postMessage({ type: 'room_sync', id: rowId, room, clientId, owner, fishes: localStates });
+
+    if (!SUPABASE_CFG.url || !SUPABASE_CFG.anonKey) return;
+    try {
+      const upRes = await fetch(`${SUPABASE_CFG.url}/rest/v1/pecera_salas?on_conflict=id`, {
+        method: 'POST',
+        headers: sbHeaders({ 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }),
+        body: JSON.stringify({ id: rowId, room, client_id: clientId, owner, fishes: localStates, updated_at: new Date().toISOString() })
+      });
+      if (!upRes.ok) {
+        salasErr = upRes.status === 404
+          ? '⚠️ Falta crear la tabla pecera_salas en Supabase (andando solo entre pestañas locales)'
+          : `⚠️ Error pecera_salas (${upRes.status})`;
+        return;
+      }
+      const cutoff = new Date(Date.now() - 25000).toISOString();
+      const getRes = await fetch(`${SUPABASE_CFG.url}/rest/v1/pecera_salas?room=eq.${encodeURIComponent(room)}&updated_at=gt.${encodeURIComponent(cutoff)}&order=updated_at.desc&limit=12`, { headers: sbHeaders() });
+      if (!getRes.ok) return;
+      salasErr = '';
+      const rows = await getRes.json();
+      if (Array.isArray(rows)) {
+        const seen = new Set();
+        for (const r of rows) {
+          if (!r || r.client_id === clientId) continue;
+          seen.add(r.client_id);
+          remotePeers.set(r.client_id, { room: r.room, owner: r.owner || 'Amigo', fishes: Array.isArray(r.fishes) ? r.fishes : [], ts: Date.now() });
+        }
+        for (const cid of Array.from(remotePeers.keys())) {
+          if (!seen.has(cid)) {
+            const existing = remotePeers.get(cid);
+            if (existing && Date.now() - existing.ts > 6000) remotePeers.delete(cid);
+          }
+        }
+      }
+    } catch {}
+  }
+
+  function removeSelfFromRoom(keepalive = false) {
+    const room = activeRoomId();
+    const rowId = `${room}__${clientId}`;
+    if (bc) bc.postMessage({ type: 'room_leave', id: rowId, room, clientId });
+    if (SUPABASE_CFG.url && SUPABASE_CFG.anonKey) {
+      fetch(`${SUPABASE_CFG.url}/rest/v1/pecera_salas?id=eq.${encodeURIComponent(rowId)}`, {
+        method: 'DELETE',
+        headers: sbHeaders({ Prefer: 'return=minimal' }),
+        keepalive
+      }).catch(() => {});
+    }
+  }
+
+  function startRoomSync() {
+    clearInterval(roomSyncTimer);
+    if (currentRoom === 'personal') return;
+    syncRoomOnce();
+    roomSyncTimer = setInterval(syncRoomOnce, 1800);
+  }
+
+  function stopRoomSync() {
+    clearInterval(roomSyncTimer);
+    roomSyncTimer = null;
+    removeSelfFromRoom(false);
+    remotePeers.clear();
+    salasErr = '';
+  }
+
+  window.addEventListener('pagehide', () => { if (currentRoom !== 'personal') removeSelfFromRoom(true); });
+  if (currentRoom !== 'personal') startRoomSync();
 
   async function pollSupabase() {
     if (!SUPABASE_CFG.url || !SUPABASE_CFG.anonKey) return;
@@ -190,6 +328,8 @@ window.Pecera = window.Pecera || {};
     SUPABASE_CFG,
     isPeacefulRule: () => currentRoom !== 'personal' && roomRule === 'peaceful',
     isCollective: () => currentRoom !== 'personal',
+    getRemoteFishesSnapshot,
+    getRoomBadgeInfo,
     closeSplash: () => { Pecera.Audio?.unlock?.(); document.getElementById('splash-modal').classList.remove('open'); },
     openHelp: () => {
       document.getElementById('help-title').textContent = Pecera.t('helpTitle');
@@ -284,7 +424,7 @@ window.Pecera = window.Pecera || {};
       if (v) try { localStorage.setItem('pecera_creator', v); } catch {}
     },
     openSocial: () => {
-      if (currentRoom === 'personal') currentRoom = modalRoom;
+      if (currentRoom === 'personal') { currentRoom = modalRoom; startRoomSync(); }
       const es = Pecera.lang !== 'en';
       const nickLbl = document.getElementById('soc-nick-lbl');
       if (nickLbl) nickLbl.textContent = es ? '👤 Tu nombre (podés cambiarlo):' : '👤 Your name (editable):';
@@ -301,9 +441,23 @@ window.Pecera = window.Pecera || {};
       renderChat(); pollSupabase(); clearInterval(pollTimer); pollTimer = setInterval(pollSupabase, 3000);
     },
     closeSocial: () => { document.getElementById('social-modal').classList.remove('open'); clearInterval(pollTimer); },
-    leaveRoom: () => { currentRoom = 'personal'; Pecera.Comunidad.closeSocial(); },
-    setRoom: r => { modalRoom = r; currentRoom = r; document.getElementById('soc-room-code').style.display = r === 'privada' ? 'inline-block' : 'none'; document.getElementById('soc-invite-btn').style.display = r === 'privada' ? 'inline-flex' : 'none'; renderChat(); pollSupabase(); },
-    setRoomCode: c => { roomCode = c; renderChat(); pollSupabase(); },
+    leaveRoom: () => { stopRoomSync(); currentRoom = 'personal'; Pecera.Comunidad.closeSocial(); },
+    setRoom: r => {
+      removeSelfFromRoom(false);
+      remotePeers.clear();
+      modalRoom = r; currentRoom = r;
+      document.getElementById('soc-room-code').style.display = r === 'privada' ? 'inline-block' : 'none';
+      document.getElementById('soc-invite-btn').style.display = r === 'privada' ? 'inline-flex' : 'none';
+      startRoomSync();
+      renderChat(); pollSupabase();
+    },
+    setRoomCode: c => {
+      removeSelfFromRoom(false);
+      remotePeers.clear();
+      roomCode = c;
+      startRoomSync();
+      renderChat(); pollSupabase();
+    },
     copyInvite: () => {
       const code = (roomCode || 'arrecife-1').trim();
       const inviteText = location.protocol.startsWith('http')
