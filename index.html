@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Freakuarium</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Patrick+Hand&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0; padding: 6px 10px 8px; color: #f3f2dc;
+      font-family: 'Patrick Hand', 'Comic Sans MS', cursive, sans-serif;
+      display: flex; flex-direction: column; align-items: center; gap: 5px; overflow-x: hidden;
+      background-color: #1a1e18;
+      background-image: radial-gradient(circle at 50% 35%, rgba(74, 102, 86, 0.22), rgba(14, 16, 13, 0.88)),
+        linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+      background-size: 100% 100%, 48px 48px, 48px 48px;
+    }
+    body.director .hud-wrap, body.director .hint, body.director .ws-panel, body.director .prop-toolbar { display: none !important; }
+    .hud-wrap { display: flex; flex-direction: column; gap: 4px; max-width: 1040px; width: 100%; align-items: center; }
+    .bar {
+      display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; align-items: center;
+      background: #2b3127; padding: 4px 8px; border: 3px solid #0b0d0a;
+      border-radius: 12px; box-shadow: 3px 3px 0 #090b08; width: auto; max-width: 100%;
+    }
+    .bar.actions { background: #232820; } .bar.create { background: #2d2938; }
+    button, .file-btn, select, .link-btn {
+      font-family: 'Bangers', 'Comic Sans MS', sans-serif; letter-spacing: 0.5px; text-decoration: none;
+      background: #424b3c; color: #f9fae8; border: 2px solid #0b0d0a; border-radius: 8px;
+      padding: 4px 8px; cursor: pointer; font-size: 13.5px; line-height: 1.05;
+      box-shadow: 2px 2px 0 #0b0d0a; display: inline-flex; align-items: center; gap: 3px; user-select: none;
+    }
+    button:hover:not(:disabled), .file-btn:hover, select:hover, .link-btn:hover { background: #55614d; transform: translate(-1px, -1px); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.active { background: #b7ff3c; color: #11140d; }
+    button.mode { background: #364042; color: #cfe8ed; } button.mode.active { background: #7fe7ff; color: #11140d; }
+    button.sfx { background: #3d363b; color: #d8c8d4; } button.sfx.active { background: #9effb8; color: #11140d; }
+    button.grave { background: #4d4554; color: #f0e6fa; } button.adopt { background: #c5ff5e; color: #11140d; }
+    button.speed.fast { background: #ff9c59; color: #11140d; }
+    button.create-btn { background: #ffd34e; color: #11140d; }
+    .link-btn.cafe { background: #ff94c2; color: #11140d; } .link-btn.mail { background: #9effeb; color: #11140d; }
+    select.music, select.tank-sel { background: #ffe48f; color: #11140d; }
+    button.lang { background: #dce3ff; color: #11140d; }
+    button.mini-btn { padding: 2px 7px; font-size: 13px; box-shadow: 2px 2px 0 #0b0d0a; background: #ffe48f; color: #11140d; }
+    .file-btn.upload { background: #ffd34e; color: #11140d; } input[type="file"] { display: none; }
+    .stage {
+      position: relative; width: 100%; max-width: min(960px, calc((100vh - 175px) * 16 / 9));
+      min-width: 300px; aspect-ratio: 16 / 9; transition: max-width 0.18s ease;
+      border: 4px solid #0b0d0a; border-radius: 12px; overflow: hidden; box-shadow: 6px 7px 0 #080a07;
+      background: radial-gradient(circle at 50% 45%, #5d8c82 0%, #2c4742 100%);
+    }
+    body.creating .stage { max-width: min(680px, calc((100vh - 295px) * 16 / 9)); }
+    @media (max-width: 720px) { .stage, body.creating .stage { max-width: 98vw; } }
+    #bg-img, #glass-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    #bg-img { object-fit: cover; display: none; z-index: 1; transition: filter 0.3s linear; }
+    #c3d { position: relative; width: 100% !important; height: 100% !important; display: block; cursor: grab; z-index: 2; touch-action: none; }
+    #glass-fx { z-index: 3; display: none; }
+    .stage-pills { position: absolute; top: 8px; left: 10px; z-index: 4; display: flex; gap: 5px; flex-wrap: wrap; }
+    .clock-pill, .climate-pill {
+      font-family: 'Bangers', sans-serif; font-size: 13.5px; background: rgba(243, 236, 194, 0.92);
+      color: #141710; border: 2px solid #0b0d0a; border-radius: 8px; box-shadow: 2px 2px 0 #0b0d0a; padding: 3px 8px; cursor: pointer;
+    }
+    .clock-pill.warn { background: #ffb86b; } .climate-pill { background: rgba(207, 244, 255, 0.90); }
+    .rec-pill { position: absolute; top: 8px; right: 10px; z-index: 8; display: none; background: #e83535; color: #fff; border: 2px solid #0b0d0a; border-radius: 8px; padding: 3px 9px; font-family: 'Bangers', sans-serif; font-size: 14px; }
+    .prop-toolbar { position: absolute; bottom: 8px; right: 10px; z-index: 7; display: none; align-items: center; gap: 6px; background: rgba(255, 243, 176, 0.95); color: #141710; border: 2.5px solid #0b0d0a; border-radius: 9px; box-shadow: 3px 3px 0 #0b0d0a; padding: 4px 8px; font-size: 13.5px; font-weight: bold; }
+    .prop-toolbar.open { display: flex; }
+    .overpop-pill, .unlock-banner {
+      position: absolute; bottom: 8px; left: 10px; z-index: 6; display: none; font-size: 13.5px; font-weight: bold;
+      background: rgba(201, 240, 120, 0.94); color: #141710; border: 2px solid #0b0d0a; border-radius: 8px; box-shadow: 2px 2px 0 #0b0d0a; padding: 3px 9px;
+    }
+    .unlock-banner { bottom: auto; top: 40px; background: #ffef78; cursor: pointer; max-width: 94%; }
+    .hatch-banner {
+      position: absolute; top: 8px; right: 10px; z-index: 6; display: none; align-items: center; gap: 5px;
+      background: #fff3b0; color: #141710; border: 2.5px solid #0b0d0a; border-radius: 10px; box-shadow: 3px 3px 0 #0b0d0a; padding: 4px 7px;
+    }
+    .hatch-banner.open { display: flex; }
+    .comic-input { font-family: 'Patrick Hand', sans-serif; font-size: 14.5px; font-weight: bold; background: #fff; color: #11140d; border: 2px solid #0b0d0a; border-radius: 7px; padding: 2px 6px; outline: none; }
+    .hatch-banner .comic-input { width: 125px; }
+    .hint { font-size: 14px; color: #161811; background: #f3ecc2; border: 2.5px solid #0b0d0a; border-radius: 9px; box-shadow: 3px 3px 0 #090b08; padding: 4px 10px; text-align: center; max-width: 960px; }
+    .ws-panel { display: none; flex-direction: column; gap: 5px; max-width: 960px; width: 100%; background: #2b3127; border: 3px solid #0b0d0a; border-radius: 12px; box-shadow: 4px 4px 0 #090b08; padding: 6px 10px; }
+    .ws-panel.open { display: flex; }
+    .ws-head { display: flex; justify-content: space-between; align-items: center; } .ws-head b { font-family: 'Bangers', sans-serif; font-size: 17px; color: #ffd34e; }
+    .ws-row, .ws-checks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+    .ws-row label { display: inline-flex; align-items: center; gap: 3px; }
+    .ws-guide { background: #1e231b; border: 2px solid #0b0d0a; border-radius: 7px; padding: 4px 8px; font-size: 13px; color: #ffe48f; }
+    .modal-bg { position: fixed; inset: 0; background: rgba(10, 12, 10, 0.82); display: none; align-items: center; justify-content: center; z-index: 50; padding: 14px; }
+    .modal-bg.open { display: flex; }
+    .modal-card { background: #2b2933; color: #f4f2e8; border: 4px solid #0b0d0a; border-radius: 16px; box-shadow: 8px 8px 0 #080907; max-width: 740px; width: 100%; max-height: 86vh; display: flex; flex-direction: column; padding: 14px; gap: 10px; overflow-y: auto; }
+    .modal-card.small { max-width: 450px; background: #31382c; }
+    .splash-card { max-width: 540px; text-align: center; align-items: center; padding: 24px 20px; gap: 14px; background: radial-gradient(circle at 50% 30%, #52877c 0%, #243b37 70%, #161d1a 100%); border: 5px solid #0b0d0a; box-shadow: 10px 10px 0 #070907; }
+    .splash-logo { font-family: 'Bangers', sans-serif; font-size: 62px; line-height: 0.95; color: #b7ff3c; text-shadow: 4px 4px 0 #0b0d0a, -2px -2px 0 #0b0d0a; letter-spacing: 2px; transform: rotate(-2deg); margin: 4px 0; }
+    .splash-play { font-size: 26px !important; padding: 10px 28px !important; background: #ffd34e !important; color: #11140d !important; box-shadow: 4px 4px 0 #0b0d0a !important; }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px dashed #514a5c; padding-bottom: 8px; }
+    .modal-head h2 { margin: 0; font-family: 'Bangers', sans-serif; font-size: 24px; color: #ffd34e; }
+    .dna-tag { background: #1e231b; border: 2px solid #0b0d0a; border-radius: 8px; padding: 6px 10px; font-size: 14.5px; color: #c8ff8c; line-height: 1.35; }
+    .grave-grid, .gal-grid { overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); gap: 10px; padding: 2px; }
+    .gal-card { background: #363c30; border: 3px solid #0b0d0a; border-radius: 12px; box-shadow: 3px 3px 0 #0b0d0a; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
+    .tombstone { background: #6c6a75; color: #16151a; border: 3px solid #0b0d0a; border-radius: 50px 50px 8px 8px; box-shadow: 4px 4px 0 #0b0d0a; padding: 14px 10px 10px; text-align: center; display: flex; flex-direction: column; gap: 4px; }
+    .tombstone .tname { font-family: 'Bangers', sans-serif; font-size: 20px; } .tombstone .tepi { font-size: 13px; background: #e8e2c8; border: 2px solid #0b0d0a; border-radius: 6px; padding: 4px; }
+    .tree-tier { display: flex; flex-direction: column; align-items: center; gap: 5px; } .tree-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+    .tree-node { background: #e8e2c8; color: #141710; border: 2.5px solid #0b0d0a; border-radius: 10px; padding: 5px 11px; font-weight: bold; } .tree-node.main { background: #b7ff3c; font-size: 18px; }
+    .chat-box { background: #1c1e24; border: 2.5px solid #0b0d0a; border-radius: 10px; padding: 8px; height: 155px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="hud-wrap">
+    <div class="bar">
+      <select class="tank-sel" id="sel-tank" onchange="Pecera.changeTank(this.value)">
+        <option value="clasica">🖼️ Clásica</option><option value="futbol">⚽ Fútbol</option><option value="rock">🎸 Rock</option>
+        <option value="nuclear">☢️ Post-Nuclear</option><option value="carcel">⛓️ Cárcel</option><option value="cabaret">💋 Cabaret</option>
+        <option value="espacio">🛸 Espacio</option><option value="oficina">💼 Oficina</option>
+      </select>
+      <button class="mode active" id="btn-mode-tank" onclick="Pecera.setMode('tank')">🏊 Peces nadando</button>
+      <button class="mode" id="btn-mode-studio" onclick="Pecera.setMode('studio')">🔍 Examinar</button>
+      <button id="btn-social" onclick="Pecera.Comunidad.openSocial()">👥 Salas / Chat</button>
+      <button id="btn-postal" onclick="Pecera.Comunidad.takePostal()">📸 Postal</button>
+      <button id="btn-save" onclick="Pecera.saveGame()">💾 Guardar</button>
+      <button id="btn-load" onclick="Pecera.Comunidad.openLoadModal()" style="background:#46697a">📂 Cargar</button>
+      <button id="btn-reset" onclick="Pecera.confirmReset()" style="background:#7a2e2e">🗑️ Reiniciar</button>
+      <button id="btn-help" onclick="Pecera.Comunidad.openHelp()" style="background:#3e6e8c">❓ Ayuda</button>
+      <button class="lang" id="btn-lang" onclick="Pecera.toggleLang()">🌐 ES</button>
+    </div>
+    <div class="bar actions">
+      <button id="tool-food" class="active" onclick="Pecera.triggerOrSet('food')">🪱 Comida</button>
+      <button id="tool-pet" onclick="Pecera.triggerOrSet('pet')">✋ Acariciar</button>
+      <button id="tool-poke" onclick="Pecera.triggerOrSet('poke')">👉 Molestar</button>
+      <button id="tool-talent" onclick="Pecera.triggerOrSet('talent')">✨ Talento</button>
+      <span style="opacity:0.35">|</span>
+      <button class="sfx active" id="btn-sfx" onclick="Pecera.toggleSfx()">🔊 Sonido</button>
+      <select class="music" id="sel-music" onchange="Pecera.changeMusic(this.value)">
+        <option value="none">🎵 Sin música</option><option value="ambient">🌊 Ambient</option><option value="rock">🎸 Rock</option>
+        <option value="electro">⚡ Electrónica</option><option value="metal">🤘 Heavy Metal</option>
+      </select>
+      <button class="speed" id="btn-speed" onclick="Pecera.toggleSpeed()">⏩ 1x</button>
+      <button class="adopt" id="btn-adopt" onclick="Pecera.adoptBaby()">🥚 Adoptar</button>
+      <button class="grave" id="btn-grave" onclick="Pecera.openGraveyard()">🪦 Cementerio (0)</button>
+    </div>
+    <div class="bar create">
+      <button class="create-btn" id="btn-cfish" onclick="Pecera.Editor.open('fish')">🐟 Crear Criatura</button>
+      <button class="create-btn" id="btn-cprop" onclick="Pecera.Editor.open('prop')">⚓ Crear Accesorio</button>
+      <button class="create-btn" id="btn-ctank" onclick="Pecera.Editor.open('tank')">🖼️ Crear Pecera</button>
+      <button class="create-btn" id="btn-msg" onclick="Pecera.Comunidad.openMessenger('send')">📤 Transferir Pez</button>
+      <button class="create-btn" id="btn-recv" style="background:#c9ff9e" onclick="Pecera.Comunidad.openMessenger('receive')">📥 Recibir Pez</button>
+      <button class="create-btn" id="btn-gallery" style="background:#9effeb" onclick="Pecera.Galeria.open()">🌟 Galería</button>
+    </div>
+  </div>
+  <div class="stage">
+    <div class="stage-pills" id="stage-pills">
+      <button class="clock-pill" id="clock-pill" onclick="Pecera.Tiempo.skipNextPhase()">☀️ Día 1 · 10:30 · 🐟 6/10</button>
+      <button class="climate-pill" id="climate-pill" onclick="Pecera.cycleClimate()">💧 Templada · 24°C</button>
+    </div>
+    <div class="rec-pill" id="rec-pill">🔴 REC (D)</div>
+    <div class="prop-toolbar" id="prop-toolbar">
+      <span>⚓ Arrastrá para mover</span>
+      <button class="mini-btn" style="background:#ff7a7a" onclick="Pecera.deleteSelectedProp()">🗑️ Eliminar</button>
+      <button class="mini-btn" onclick="Pecera.deselectProp()">✕</button>
+    </div>
+    <div class="unlock-banner" id="unlock-banner" onclick="this.style.display='none'"></div>
+    <div class="overpop-pill" id="overpop-pill"></div>
+    <div class="hatch-banner" id="hatch-banner">
+      <span id="hatch-lbl">🐣 ¡Nació</span>
+      <input type="text" class="comic-input" id="hatch-input" maxlength="22" onkeydown="if(event.key==='Enter')Pecera.confirmHatchName()" />
+      <button class="mini-btn" onclick="Pecera.rerollHatch()">🎲</button>
+      <button class="mini-btn" id="hatch-ok" style="background:#82ff75" onclick="Pecera.confirmHatchName()">✅ OK</button>
+    </div>
+    <img id="bg-img" alt="Tank Background" />
+    <canvas id="c3d"></canvas>
+    <canvas id="glass-fx" width="960" height="540"></canvas>
+  </div>
+  <div class="ws-panel" id="ws-panel">
+    <div class="ws-head"><b id="ws-title">Crear</b><button onclick="Pecera.Editor.close()">✕ Cerrar</button></div>
+    <div id="ws-body"></div>
+  </div>
+  <div class="hint" id="hint"></div>
+
+  <div class="modal-bg open" id="splash-modal" onclick="if(event.target===this)Pecera.Comunidad.closeSplash()">
+    <div class="modal-card splash-card">
+      <div style="font-size:34px">🐠 🐡 🦀 🦈 🐙</div>
+      <div class="splash-logo">FREAKUARIUM</div>
+      <button class="splash-play" id="splash-play" onclick="Pecera.Comunidad.closeSplash()">▶ JUGAR AHORA</button>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:4px">
+        <button id="splash-help" onclick="Pecera.Comunidad.openHelp()" style="background:#3e6e8c">❓ Ayuda</button>
+        <a class="link-btn cafe" id="splash-cafe" href="https://cafecito.app/julianelen" target="_blank" rel="noopener">☕ Invitame un Cafecito</a>
+        <a class="link-btn mail" id="splash-mail" href="mailto:julianelen@gmail.com">✉️ julianelen@gmail.com</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="galeria-modal" onclick="if(event.target===this)Pecera.Galeria.close()">
+    <div class="modal-card">
+      <div class="modal-head"><h2 id="gal-title">🌟 Galería de la Comunidad</h2><button onclick="Pecera.Galeria.close()">✕</button></div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+        <input id="gal-search" class="comic-input" style="flex:1;min-width:160px" placeholder="Buscar por nombre o creador..." oninput="Pecera.Galeria.setSearch(this.value)" />
+        <button class="gal-tab active" data-cat="all" id="gal-all" onclick="Pecera.Galeria.setCat('all')">🌟 Todos</button>
+        <button class="gal-tab" data-cat="fish" id="gal-fish" onclick="Pecera.Galeria.setCat('fish')">🐠 Criaturas</button>
+        <button class="gal-tab" data-cat="prop" id="gal-prop" onclick="Pecera.Galeria.setCat('prop')">⚓ Accesorios</button>
+        <button class="gal-tab" data-cat="tank" id="gal-tank" onclick="Pecera.Galeria.setCat('tank')">🖼️ Peceras</button>
+        <button onclick="Pecera.Galeria.refresh()" title="Actualizar">🔄</button>
+      </div>
+      <div class="dna-tag" id="gal-status">🌟 Cargando...</div>
+      <div class="gal-grid" id="gal-grid"></div>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="help-modal" onclick="if(event.target===this)Pecera.Comunidad.closeHelp()">
+    <div class="modal-card">
+      <div class="modal-head"><h2 id="help-title">❓ Guía de Freakuarium</h2><button onclick="Pecera.Comunidad.closeHelp()">✕</button></div>
+      <div id="help-body" style="display:flex;flex-direction:column;gap:8px"></div>
+      <div class="dna-tag" id="help-ai-box" style="display:flex;flex-direction:column;gap:6px;background:#232820">
+        <b id="help-ai-title" style="color:#ffd34e">🤖 Preguntale a la Guía IA</b>
+        <div id="help-ai-chips" style="display:flex;flex-wrap:wrap;gap:5px"></div>
+        <div id="help-ai-log" class="chat-box" style="height:130px;background:#161914"></div>
+        <div style="display:flex;gap:6px">
+          <input id="help-ai-in" class="comic-input" style="flex:1" maxlength="180" placeholder="Escribí tu duda sobre el juego..." onkeydown="if(event.key==='Enter')Pecera.AyudaIA.ask()" />
+          <button class="adopt" id="help-ai-btn" onclick="Pecera.AyudaIA.ask()">Preguntar</button>
+        </div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;border-top:2px dashed #514a5c;padding-top:8px">
+        <a class="link-btn cafe" id="help-cafe" href="https://cafecito.app/julianelen" target="_blank" rel="noopener">☕ Invitame un Cafecito</a>
+        <a class="link-btn mail" href="mailto:julianelen@gmail.com">✉️ julianelen@gmail.com</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="save-modal" onclick="if(event.target===this)Pecera.Comunidad.closeLoadModal()">
+    <div class="modal-card small">
+      <div class="modal-head"><h2 id="save-title">📂 Guardar / Cargar Partida</h2><button onclick="Pecera.Comunidad.closeLoadModal()">✕</button></div>
+      <button id="save-local-btn" onclick="Pecera.Comunidad.reloadLocalSave()">🔄 Cargar último guardado</button>
+      <button id="save-dl-btn" onclick="Pecera.Comunidad.downloadSaveFile()">⬇️ Guardar copia en archivo</button>
+      <label class="file-btn adopt" style="justify-content:center"><span id="save-up-lbl">📂 Cargar copia desde archivo</span><input type="file" accept=".json" onchange="Pecera.Comunidad.importSaveFile(event)"></label>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="grave-modal" onclick="if(event.target===this)Pecera.closeGraveyard()">
+    <div class="modal-card"><div class="modal-head"><h2 id="grave-title">🪦 Cementerio</h2><button id="grave-close" onclick="Pecera.closeGraveyard()">Cerrar</button></div><div class="grave-grid" id="grave-grid"></div></div>
+  </div>
+  <div class="modal-bg" id="tree-modal" onclick="if(event.target===this)Pecera.closeTree()">
+    <div class="modal-card"><div class="modal-head"><h2 id="tree-title">🌳 Árbol</h2><button id="tree-close" onclick="Pecera.closeTree()">Cerrar</button></div><div id="tree-body"></div></div>
+  </div>
+  <div class="modal-bg" id="name-modal" onclick="if(event.target===this)Pecera.closeNameModal()">
+    <div class="modal-card small">
+      <div class="modal-head"><h2 id="name-modal-title">🥚 ¡Nueva Cría!</h2><button onclick="Pecera.closeNameModal()">✕</button></div>
+      <div class="dna-tag" id="name-dna"></div>
+      <div style="display:flex;gap:6px"><input type="text" class="comic-input" style="flex:1" id="name-input" maxlength="22" onkeydown="if(event.key==='Enter')Pecera.confirmNameModal()" /><button onclick="Pecera.rerollName()">🎲</button></div>
+      <div id="creator-row" style="display:flex;flex-direction:column;gap:3px"><label id="creator-lbl"></label><input type="text" class="comic-input" id="creator-input" maxlength="22" /></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button id="name-cancel" onclick="Pecera.closeNameModal()">Cancelar</button><button class="adopt" id="name-ok" onclick="Pecera.confirmNameModal()">✅ OK</button></div>
+    </div>
+  </div>
+  <div class="modal-bg" id="msg-modal" onclick="if(event.target===this)Pecera.Comunidad.closeMessenger()">
+    <div class="modal-card small">
+      <div class="modal-head"><h2 id="msg-title">📤 Transferir Pez</h2><button onclick="Pecera.Comunidad.closeMessenger()">✕</button></div>
+      <div id="msg-send-panel" style="display:flex;flex-direction:column;gap:8px">
+        <div class="dna-tag" id="msg-send-info"><b>📤 Transferir un Pez:</b> 1) Elegí el pez y escribí un mensaje · 2) Tocá <b>Enviar por WhatsApp</b> o <b>Copiar Mensaje</b> (va con instrucciones + link + código).</div>
+        <select id="msg-fish-sel" class="comic-input"></select>
+        <input id="msg-note" class="comic-input" maxlength="80" placeholder="Mensaje para el próximo dueño..." />
+        <label style="display:flex;align-items:center;gap:6px;font-size:13.5px"><input type="checkbox" id="msg-move-out" /> <span id="msg-move-lbl">Sacar pez de esta pecera al exportar (libera espacio)</span></label>
+        <div style="display:flex;flex-wrap:wrap;gap:6px">
+          <button class="adopt" id="msg-wa-btn" style="background:#59eb78;color:#0b0d0a" onclick="Pecera.Comunidad.sendFishWhatsApp()">💬 Enviar por WhatsApp</button>
+          <button class="adopt" id="msg-copy-btn" onclick="Pecera.Comunidad.copyFishCode()">📋 Copiar Mensaje</button>
+          <button id="msg-dl-btn" onclick="Pecera.Comunidad.downloadFishFile()">⬇️ Guardar Tarjeta</button>
+        </div>
+        <textarea id="msg-code-out" class="comic-input" rows="3" placeholder="El mensaje y código aparecerán aquí..." readonly></textarea>
+      </div>
+      <div id="msg-recv-panel" style="display:none;flex-direction:column;gap:8px">
+        <div class="dna-tag" id="msg-recv-info" style="color:#ffe48f"><b>📥 Recibir un Pez:</b> Pegá todo el mensaje de WhatsApp que te pasaron o cargá su <b>Tarjeta de Pez</b>:</div>
+        <textarea id="msg-code-in" class="comic-input" rows="4" placeholder="Pegá aquí todo el mensaje de WhatsApp o el código del pez..."></textarea>
+        <div style="display:flex;flex-wrap:wrap;gap:6px">
+          <button class="adopt" id="msg-in-btn" onclick="Pecera.Comunidad.importFromText()">📥 Meter en mi Pecera</button>
+          <label class="file-btn"><span id="msg-up-lbl">📂 Cargar Tarjeta</span><input type="file" accept=".json" onchange="Pecera.Comunidad.importFromFile(event)"></label>
+        </div>
+      </div>
+      <div id="msg-feedback" style="font-size:13.5px;color:#a6ff96;font-weight:bold"></div>
+    </div>
+  </div>
+  <div class="modal-bg" id="social-modal" onclick="if(event.target===this)Pecera.Comunidad.closeSocial()">
+    <div class="modal-card">
+      <div class="modal-head"><h2>👥 Salas / Chat con Amigos</h2><button onclick="Pecera.Comunidad.closeSocial()">✕</button></div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+        <label for="soc-nick" id="soc-nick-lbl" style="font-size:13.5px;color:#ffe48f;font-weight:bold">👤 Tu nombre (podés cambiarlo):</label>
+        <input id="soc-nick" class="comic-input" style="width:145px" maxlength="18" placeholder="Anónimo Mutante" title="Escribí tu nombre o apodo para el chat" oninput="Pecera.Comunidad.setNick(this.value)" />
+        <select id="soc-room-sel" class="comic-input" onchange="Pecera.Comunidad.setRoom(this.value)"><option value="global">🌎 Sala Pública Global</option><option value="privada">🔒 Sala Privada (Invitación)</option></select>
+        <input id="soc-room-code" class="comic-input" style="width:105px;display:none" value="arrecife-1" placeholder="Código sala" oninput="Pecera.Comunidad.setRoomCode(this.value)" />
+        <button id="soc-invite-btn" style="display:none;background:#ffd34e;color:#111" onclick="Pecera.Comunidad.copyInvite()">🔗 Copiar Invitación</button>
+        <select class="comic-input" onchange="Pecera.Comunidad.setRule(this.value)"><option value="peaceful">🕊️ Convivencia</option><option value="wild">🦷 Salvaje</option></select>
+        <button onclick="Pecera.Comunidad.leaveRoom()" style="background:#5c4545">🏠 Salir de Sala</button>
+      </div>
+      <div class="dna-tag" id="soc-status">🟢 Sala lista</div>
+      <div class="chat-box" id="soc-chat-log"></div>
+      <div style="display:flex;gap:6px"><input id="soc-chat-in" class="comic-input" style="flex:1" maxlength="140" placeholder="Escribí un mensaje respetuoso..." onkeydown="if(event.key==='Enter')Pecera.Comunidad.sendChat()" /><button class="adopt" onclick="Pecera.Comunidad.sendChat()">Enviar</button></div>
+    </div>
+  </div>
+  <div class="modal-bg" id="postal-modal" onclick="if(event.target===this)Pecera.Comunidad.closePostal()">
+    <div class="modal-card"><div class="modal-head"><h2 id="postal-title">📸 Postal de Freakuarium</h2><button onclick="Pecera.Comunidad.closePostal()">✕</button></div><img id="postal-img" alt="Postal" style="width:100%;border:3px solid #0b0d0a;border-radius:10px" /><div class="dna-tag" id="postal-note" style="display:none"></div><div style="display:flex;justify-content:flex-end;gap:8px"><button class="adopt" id="postal-dl" onclick="Pecera.Comunidad.downloadPostal()">⬇️ Descargar Imagen</button></div></div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="js/idiomas.js"></script>
+  <script src="js/tiempo.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/manualEstilo.js"></script>
+  <script src="js/especiesExtra.js"></script>
+  <script src="js/adn.js"></script>
+  <script src="js/accesorios.js"></script>
+  <script src="js/vida.js"></script>
+  <script src="js/cerebro.js"></script>
+  <script src="js/ecosistema.js"></script>
+  <script src="js/criaturas.js"></script>
+  <script src="js/guardado.js"></script>
+  <script src="js/editor.js"></script>
+  <script src="js/ayudaIA.js"></script>
+  <script src="js/comunidad.js"></script>
+  <script src="js/galeria.js"></script>
+  <script src="js/juego.js"></script>
+</body>
+</html>
