@@ -27,6 +27,7 @@ window.Pecera = window.Pecera || {};
 
   function getCreatorName() { try { return localStorage.getItem('pecera_creator') || Pecera.t('creatorDefault'); } catch { return Pecera.t('creatorDefault'); } }
   function saveCreatorName(v) { const c = (v || '').trim(); if (c) try { localStorage.setItem('pecera_creator', c); } catch {} return c || getCreatorName(); }
+  function getRoomScaleMult() { return (mode === 'tank' && COM.isCollective()) ? 0.80 : 1.0; }
 
   function visualMaxX(y, z) {
     const t = Math.max(0, Math.min(1, (y - BOUNDS.yBot) / (BOUNDS.yTop - BOUNDS.yBot)));
@@ -42,7 +43,7 @@ window.Pecera = window.Pecera || {};
   }
 
   function getFishMargins(f) {
-    const sc = TANK_SCALE * V.getStageScale(f.vida) * (f.sizeGene || 1);
+    const sc = TANK_SCALE * getRoomScaleMult() * V.getStageScale(f.vida) * (f.sizeGene || 1);
     const inf = 1 + (f.inflateAmt || 0) * 0.34;
     const b = f.meshBounds || { halfSpan: 1.15, top: 0.65, bot: 0.45 };
     const baseMx = (f.genome?.limbKind === 'pinzas') ? 1.32 : (f.genome?.bodyKind === 'depredador' ? 1.24 : 1.12);
@@ -88,7 +89,7 @@ window.Pecera = window.Pecera || {};
       f.x = Math.max(-lxW, Math.min(lxW, f.x));
     } else {
       if (f.isBottomWalker) {
-        f.y = yLim.yBot + Math.max(0.34 * V.getStageScale(f.vida) * (f.sizeGene || 1), mrg.myBot);
+        f.y = yLim.yBot + Math.max(0.34 * getRoomScaleMult() * V.getStageScale(f.vida) * (f.sizeGene || 1), mrg.myBot);
       } else {
         const minY = yLim.yBot + mrg.myBot;
         const maxY = Math.max(minY + 0.05, yLim.yTop - mrg.myTop);
@@ -107,7 +108,7 @@ window.Pecera = window.Pecera || {};
     f.isNocturnal = (f.kind === 'pinzas' || f.kind === 'depredador' || f.kind === 'linterna');
     f.beatDir = idx % 2 === 0 ? 1 : -1; f.wasFrenzyClack = false; f.sizeGene = sizeGene; f.beingEaten = false; f.chompStep = 0; f.coughTimer = 0; f._coughed = false;
     f.crawlZRot = 0; if (f.isWallCrawler) f.z = -0.18;
-    f._lastChaseFood = null; f._chaseFoodT = 0; f._foodSkip = new WeakMap();
+    f._lastChaseFood = null; f._chaseFoodT = 0; f._foodSkip = new WeakMap(); f._socialCd = 0;
     f._netId = f._netId || ('f_' + Math.random().toString(36).slice(2, 8) + '_' + idx);
 
     measureMeshBounds(f);
@@ -183,15 +184,19 @@ window.Pecera = window.Pecera || {};
           try { rig = C.buildByKind('pucho', nextRemoteStencil); } catch { continue; }
         }
         nextRemoteStencil++; if (nextRemoteStencil > 48) nextRemoteStencil = 20;
-        rf = C.makeFishState(item.name || 'Amigo', item.kind || item.genome.bodyKind || 'pucho', rig, item.x || 0, item.y || 0, item.z || 0, item.vx || 0.6, false, { owner: item.owner || 'Amigo', genome: item.genome });
+        const rx = Number.isFinite(item.x) ? item.x : (Math.random() - 0.5) * 3;
+        const ry = Number.isFinite(item.y) ? item.y : 0.2;
+        const rz = Number.isFinite(item.z) ? item.z : 0;
+        rf = C.makeFishState(item.name || 'Amigo', item.kind || item.genome.bodyKind || 'pucho', rig, rx, ry, rz, item.vx || 0.6, false, { owner: item.owner || 'Amigo', genome: item.genome });
         rf.isRemote = true;
         rf.sizeGene = item.sizeGene || 1.0;
-        rf.vida = { stage: item.stage || 'adult', hunger: 20, sickness: 0, stress: 10, pleasure: 60 };
+        rf.vida = { stage: item.stage || 'adult', hunger: 20, sickness: 0, stress: 10, pleasure: 60, stats: { pets: 0, pokes: 0, talents: 0 } };
         rf.beatDir = remoteFishes.length % 2 === 0 ? 1 : -1;
         rf.wasFrenzyClack = false;
-        rf.targetX = Number.isFinite(item.x) ? item.x : 0;
-        rf.targetY = Number.isFinite(item.y) ? item.y : 0;
-        rf.targetZ = Number.isFinite(item.z) ? item.z : 0;
+        rf.jawOpen = 0; rf.squash = 1; rf.inflateAmt = 0; rf.inflateTimer = 0; rf.nervousTimer = 0; rf.hideTimer = 0; rf.clackTimer = 0; rf.moodT = 0; rf._socialCd = 0;
+        rf.baseX = rx; rf.baseY = ry; rf.baseZ = rz;
+        rf.sepX = 0; rf.sepY = 0; rf.sepZ = 0;
+        rf.targetX = rx; rf.targetY = ry; rf.targetZ = rz;
         rf.targetYaw = Number.isFinite(item.yaw) ? item.yaw : 0;
         rf.targetInflate = item.inflateAmt || 0;
         measureMeshBounds(rf);
@@ -200,16 +205,16 @@ window.Pecera = window.Pecera || {};
         remoteFishMap.set(item.remoteKey, rf);
         remoteFishes.push(rf);
       } else {
-        rf.targetX = Number.isFinite(item.x) ? item.x : rf.x;
-        rf.targetY = Number.isFinite(item.y) ? item.y : rf.y;
-        rf.targetZ = Number.isFinite(item.z) ? item.z : rf.z;
+        rf.targetX = Number.isFinite(item.x) ? item.x : rf.baseX;
+        rf.targetY = Number.isFinite(item.y) ? item.y : rf.baseY;
+        rf.targetZ = Number.isFinite(item.z) ? item.z : rf.baseZ;
         rf.targetYaw = Number.isFinite(item.yaw) ? item.yaw : rf.yaw;
         rf.vx = Number.isFinite(item.vx) ? item.vx : rf.vx;
         rf.vz = Number.isFinite(item.vz) ? item.vz : rf.vz;
         rf.sleeping = !!item.sleeping;
-        rf.mood = item.mood || 'normal';
+        if (rf.moodT <= 0) rf.mood = item.mood || 'normal';
         rf.targetInflate = item.inflateAmt || 0;
-        if (item.clack) rf.clackTimer = 0.35;
+        if (item.clack) rf.clackTimer = Math.max(rf.clackTimer || 0, 0.35);
         rf.vida.stage = item.stage || 'adult';
         rf.passport.owner = item.owner || rf.passport.owner;
       }
@@ -228,12 +233,46 @@ window.Pecera = window.Pecera || {};
   function animateRemoteFish(rf, rawDt, mus, wx, musicAwake) {
     const mrg = getFishMargins(rf), scNow = mrg.sc;
     rf.rig.root.scale.setScalar(scNow);
-    rf.x += (rf.targetX - rf.x) * Math.min(1, rawDt * 3.4);
-    rf.y += (rf.targetY - rf.y) * Math.min(1, rawDt * 3.4);
-    rf.z += (rf.targetZ - rf.z) * Math.min(1, rawDt * 3.4);
+    rf._socialCd = Math.max(0, (rf._socialCd || 0) - rawDt);
+    rf.moodT = Math.max(0, (rf.moodT || 0) - rawDt);
+    if (rf.moodT <= 0 && (rf.mood === 'happy' || rf.mood === 'shock' || rf.mood === 'mad')) rf.mood = 'normal';
+    rf.squash += (1 - (rf.squash || 1)) * Math.min(1, rawDt * 8);
+
+    // Curiosidad por la comida local
+    let foodLookYaw = null, tj = 0;
+    if (!rf.sleeping && foods.length) {
+      let nearF = null, bestD = 2.6;
+      for (const fd of foods) {
+        if (fd.eatenBy) continue;
+        const d = Math.hypot(fd.mesh.position.x - rf.x, fd.mesh.position.y - rf.y, fd.mesh.position.z - rf.z);
+        if (d < bestD) { bestD = d; nearF = fd; }
+      }
+      if (nearF) {
+        const dx = nearF.mesh.position.x - rf.x, dy = nearF.mesh.position.y - rf.y, dz = nearF.mesh.position.z - rf.z;
+        const len = Math.hypot(dx, dy, dz) || 1;
+        rf.sepX += (dx / len) * 0.75 * rawDt;
+        rf.sepY += (dy / len) * 0.55 * rawDt;
+        rf.sepZ += (dz / len) * 0.75 * rawDt;
+        foodLookYaw = -Math.atan2(dz, dx);
+        if (bestD < 1.8) tj = -0.55;
+      }
+    }
+
+    rf.baseX += (rf.targetX - rf.baseX) * Math.min(1, rawDt * 3.0);
+    rf.baseY += (rf.targetY - rf.baseY) * Math.min(1, rawDt * 3.0);
+    rf.baseZ += (rf.targetZ - rf.baseZ) * Math.min(1, rawDt * 3.0);
+    const decay = Math.max(0, 1 - rawDt * 1.9);
+    rf.sepX = Math.max(-1.4, Math.min(1.4, rf.sepX * decay));
+    rf.sepY = Math.max(-0.9, Math.min(0.9, rf.sepY * decay));
+    rf.sepZ = Math.max(-1.1, Math.min(1.1, rf.sepZ * decay));
+
+    rf.x = rf.baseX + rf.sepX;
+    rf.y = rf.baseY + rf.sepY;
+    rf.z = rf.baseZ + rf.sepZ;
     clampFishToTank(rf);
 
-    let df = rf.targetYaw - rf.yaw;
+    const goalYaw = foodLookYaw !== null ? foodLookYaw : rf.targetYaw;
+    let df = goalYaw - rf.yaw;
     while (df > Math.PI) df -= Math.PI * 2;
     while (df < -Math.PI) df += Math.PI * 2;
     rf.yaw += df * Math.min(1, rawDt * 5.0);
@@ -249,6 +288,8 @@ window.Pecera = window.Pecera || {};
     }
     if (rf.rig.tailJoint) { rf.rig.tailJoint.position.z = E.spineWaveAt(rf.rig.tailX || -0.8, rf.phase, amp); rf.rig.tailJoint.rotation.y = Math.sin(rf.phase - 1.55) * 0.34; }
     if (rf.rig.dorsal) rf.rig.dorsal.position.z = E.spineWaveAt(rf.rig.dorsalX || -0.32, rf.phase, amp);
+    if (rf.rig.glassesGrp) { rf.nervousTimer = Math.max(0, (rf.nervousTimer || 0) - rawDt); rf.rig.glassesGrp.rotation.x = rf.nervousTimer > 0 ? 0.08 + Math.sin(rf.nervousTimer * 28) * 0.16 : 0.08; }
+    if (rf.rig.neckGroup) { rf.hideTimer = Math.max(0, (rf.hideTimer || 0) - rawDt); rf.rig.neckGroup.position.x += ((rf.hideTimer > 0 ? 0.18 : 0.68) - rf.rig.neckGroup.position.x) * Math.min(1, rawDt * 9); }
     if (rf.rig.legs?.length) for (const l of rf.rig.legs) l.joint.rotation.z = Math.sin(rf.phase * 2.4 + l.idx * 1.5) * 0.35 * (l.idx % 2 === 0 ? 1 : -1) * l.side;
     if (rf.rig.bigClaw) {
       rf.clackTimer = Math.max(0, (rf.clackTimer || 0) - rawDt);
@@ -260,13 +301,28 @@ window.Pecera = window.Pecera || {};
     }
     for (const fn of rf.rig.fins) { fn.joint.rotation.y = Math.sin(rf.phase * 1.2) * (0.40 + mus.intensity * 0.25) * fn.side; fn.joint.rotation.z = Math.cos(rf.phase * 1.2) * 0.22; }
 
-    rf.inflateAmt += ((rf.targetInflate || 0) - rf.inflateAmt) * Math.min(1, rawDt * 6);
+    if (rf.genome?.cig && rf.rig.ember && rf.puffWait > 0) {
+      rf.puffWait -= rawDt;
+      if (rf.puffWait <= 0) emitSmokeCurl(rf);
+    }
+    if (rf.genome?.bodyKind === 'blob') {
+      if (rf.inflateTimer > 0) { rf.inflateTimer -= rawDt; rf.inflateAmt += (1 - rf.inflateAmt) * Math.min(1, rawDt * 8); if (rf.burpPending && rf.inflateTimer < 0.45) { rf.burpPending = false; S.playSfx('burp'); spawnParticle(rf.x, rf.y, rf.z, 0xdffeff, 0.12 * scNow, 0.9); } }
+      else rf.inflateAmt += ((rf.targetInflate || 0) - rf.inflateAmt) * Math.min(1, rawDt * 6);
+    } else {
+      rf.inflateAmt += ((rf.targetInflate || 0) - rf.inflateAmt) * Math.min(1, rawDt * 6);
+    }
+
     const hbz = musicAwake && !rf.sleeping ? -mus.beatPulse * mus.intensity * 0.24 : 0;
     const hbx = musicAwake && !rf.sleeping ? mus.beatPulse * mus.intensity * 0.16 * rf.beatDir : 0;
     const inf = 1 + rf.inflateAmt * 0.34, bsq = 1 + mus.beatPulse * mus.intensity * 0.08;
-    rf.rig.bodyPivot.scale.set(inf * bsq, inf / bsq, inf);
+    rf.rig.bodyPivot.scale.set(rf.squash * inf * bsq, (2 - rf.squash) * inf / bsq, rf.squash * inf);
     rf.rig.bodyPivot.rotation.x += (hbx - rf.rig.bodyPivot.rotation.x) * Math.min(1, rawDt * 14);
     rf.rig.bodyPivot.rotation.z = hbz;
+
+    if (mus.mode === 'metal' && tj === 0) tj = -0.28 * mus.beatPulse;
+    rf.jawOpen = (rf.jawOpen || 0) + (tj - (rf.jawOpen || 0)) * Math.min(1, rawDt * 16);
+    rf.rig.jawGroup.rotation.z = rf.jawOpen;
+    if (rf.rig.cigPivot) rf.rig.cigPivot.rotation.z = rf.jawOpen * 0.35;
 
     if (rf.blinkProg < 0) { rf.blinkWait -= rawDt * (1 + wx.saltAmt * 2); if (rf.blinkWait <= 0) rf.blinkProg = 0; }
     else { rf.blinkProg += rawDt / 0.22; if (rf.blinkProg >= 1) { rf.blinkProg = -1; rf.blinkWait = 2.4 + Math.random() * 2; } }
@@ -308,18 +364,20 @@ window.Pecera = window.Pecera || {};
       gctx.stroke();
 
       for (const z of zzzList) { gctx.save(); gctx.globalAlpha = Math.max(0, Math.min(1, z.life)); gctx.font = `bold 18px Bangers`; gctx.textAlign = 'center'; gctx.strokeStyle = '#0b0d0a'; gctx.lineWidth = 3; gctx.strokeText('Z', z.x, z.y); gctx.fillStyle = '#cbe2ff'; gctx.fillText('Z', z.x, z.y); gctx.restore(); }
-      for (const f of fishes) if (!f.beingEaten && f.dyingTimer <= 0 && (f.passport.pendingMessage || COM.isCollective())) {
-        const sp = worldToScreen(f.x, f.y + 0.65 * V.getStageScale(f.vida) * (f.sizeGene || 1), f.z);
+      for (const f of fishes) if (!f.beingEaten && f.dyingTimer <= 0 && f.passport.pendingMessage) {
+        const sp = worldToScreen(f.x, f.y + 0.65 * getRoomScaleMult() * V.getStageScale(f.vida) * (f.sizeGene || 1), f.z);
         gctx.font = 'bold 14px Bangers, sans-serif'; gctx.textAlign = 'center';
-        const ownerName = getCreatorName();
-        const lbl = `${f.passport.pendingMessage ? '💌 ' : ''}${COM.isCollective() ? '👤 ' + (f.passport.owner || ownerName) : ''}`.trim();
-        if (lbl) { gctx.strokeStyle = '#0b0d0a'; gctx.lineWidth = 3; gctx.strokeText(lbl, sp.x, sp.y); gctx.fillStyle = '#fff59d'; gctx.fillText(lbl, sp.x, sp.y); }
+        gctx.strokeStyle = '#0b0d0a'; gctx.lineWidth = 3; gctx.strokeText('💌', sp.x, sp.y);
+        gctx.fillStyle = '#fff59d'; gctx.fillText('💌', sp.x, sp.y);
       }
       if (COM.isCollective()) {
         for (const rf of remoteFishes) {
-          const sp = worldToScreen(rf.x, rf.y + 0.65 * V.getStageScale(rf.vida) * (rf.sizeGene || 1), rf.z);
-          const lbl = `👤 ${rf.passport?.owner || 'Amigo'} · ${rf.name}`;
-          gctx.font = 'bold 14px Bangers, sans-serif'; gctx.textAlign = 'center';
+          const sc = getRoomScaleMult() * V.getStageScale(rf.vida) * (rf.sizeGene || 1);
+          const sp = worldToScreen(rf.x, rf.y + 0.62 * sc, rf.z);
+          const nearHover = hoverPtr.active && Math.hypot(cursorWorld.x - rf.x, cursorWorld.y - rf.y) < 1.15;
+          const owner = rf.passport?.owner || 'Amigo';
+          const lbl = nearHover ? `👤 ${owner} · ${rf.name}` : `👤 ${owner}`;
+          gctx.font = 'bold 12.5px Bangers, sans-serif'; gctx.textAlign = 'center';
           gctx.strokeStyle = '#0b0d0a'; gctx.lineWidth = 3; gctx.strokeText(lbl, sp.x, sp.y);
           gctx.fillStyle = '#9effeb'; gctx.fillText(lbl, sp.x, sp.y);
         }
@@ -349,7 +407,7 @@ window.Pecera = window.Pecera || {};
     fishes.forEach((f, i) => {
       if (f.beingEaten) return;
       f.rig.root.visible = !previewing && (isTank || i === activeCharIdx);
-      f.rig.root.scale.setScalar(isTank ? TANK_SCALE * V.getStageScale(f.vida) * (f.sizeGene || 1) : 1.0);
+      f.rig.root.scale.setScalar(isTank ? TANK_SCALE * getRoomScaleMult() * V.getStageScale(f.vida) * (f.sizeGene || 1) : 1.0);
       f.rig.eyes.forEach(e => e.eyeGrp.scale.setScalar(f.vida.stage === 'fry' ? 1.24 : 1.0));
     });
     const ab = document.getElementById('btn-adopt'); ab.disabled = fishes.length >= V.MAX_POPULATION; ab.classList.toggle('active', fishes.length < 2);
@@ -471,7 +529,8 @@ window.Pecera = window.Pecera || {};
   };
 
   function applyTalent(f) {
-    if (f.dyingTimer > 0 || f.beingEaten) return; f.awakeOverride = 10; f.vida.stats.talents += 1;
+    if (f.dyingTimer > 0 || f.beingEaten) return; f.awakeOverride = 10;
+    if (f.vida?.stats) f.vida.stats.talents += 1;
     if (f.genome.cig) { f.puffWait = 0.18; S.playSfx('smoke'); }
     if (f.genome.bodyKind === 'blob') { f.inflateTimer = 2.0; f.burpPending = true; S.playSfx('inflate'); }
     else if (f.genome.glasses || f.kind === 'nerdo') { f.nervousTimer = 1.6; S.playSfx('nervous'); }
@@ -527,9 +586,11 @@ window.Pecera = window.Pecera || {};
     if (tool === 'food') { const pt = new THREE.Vector3(); raycaster.ray.intersectPlane(zPlane, pt); if (Math.abs(pt.x) < visualMaxX(pt.y, 0) - 0.45 && pt.y <= BOUNDS.yTop - 0.05 && pt.y >= BOUNDS.yBot + 0.2) spawnFoodAt(pt.x, pt.y, (Math.random() - 0.5) * 0.7); }
     else {
       let hit = false; for (const f of fishes) if (!f.beingEaten && raycaster.intersectObject(f.rig.root, true).length > 0) { if (tool === 'pet') applyPet(f); else if (tool === 'poke') applyPoke(f); else if (tool === 'talent') applyTalent(f); hit = true; break; }
-      if (!hit && tool === 'pet') {
+      if (!hit) {
         for (const rf of remoteFishes) if (raycaster.intersectObject(rf.rig.root, true).length > 0) {
-          S.playSfx('pet'); for (let i = 0; i < 3; i++) spawnHeart(rf.x + (Math.random() - 0.5) * 0.6, rf.y + 0.45, rf.z + 0.2);
+          if (tool === 'pet') { S.playSfx('pet'); rf.mood = 'happy'; rf.moodT = 2.4; for (let i = 0; i < 3; i++) spawnHeart(rf.x + (Math.random() - 0.5) * 0.6, rf.y + 0.45, rf.z + 0.2); }
+          else if (tool === 'poke') { S.playSfx('poke'); rf.mood = 'shock'; rf.moodT = 2.0; rf.squash = 0.78; rf.sepX += (rf.x >= 0 ? -0.6 : 0.6); }
+          else if (tool === 'talent') applyTalent(rf);
           hit = true; break;
         }
       }
@@ -557,7 +618,7 @@ window.Pecera = window.Pecera || {};
     getCustomProps: () => customProps.map(p => p.data), getFishes: () => fishes, getEggs: () => eggs, getRenderNodes: () => ({ canvas, glassCanvas, bgImgEl }),
     getLocalFishStates: () => fishes
       .filter(f => f.dyingTimer <= 0 && !f.beingEaten)
-      .slice(0, 8)
+      .slice(0, 6)
       .map((f, idx) => {
         if (!f._netId) f._netId = 'f_' + Math.random().toString(36).slice(2, 8) + '_' + idx;
         return {
@@ -720,6 +781,7 @@ window.Pecera = window.Pecera || {};
       if (mode === 'tank') { const dc = V.updateNeeds(f, dt, livingCount); if (dc) { f.deathCause = dc; f.dyingTimer = 2.6; S.playSfx('rip'); continue; } }
       const mrg = getFishMargins(f), scNow = mode === 'studio' ? 1.0 : mrg.sc;
       if (mode === 'tank') f.rig.root.scale.setScalar(scNow);
+      f._socialCd = Math.max(0, (f._socialCd || 0) - rawDt);
       f.awakeOverride = Math.max(0, f.awakeOverride - dt); f.huntCooldown = Math.max(0, f.huntCooldown - dt); f.squash += (1 - f.squash) * Math.min(1, rawDt * 8); f.moodT = Math.max(0, f.moodT - rawDt); if (f.moodT <= 0) f.mood = 'normal';
       f.sleeping = mode === 'tank' && !musicAwake && !f.inBrawl && !f.swallowingFood && !f.swallowingPrey && f.awakeOverride <= 0 && ((!f.isNocturnal && isNight) || (mus.mode === 'ambient' && f.awakeOverride <= 0 && !f.isNocturnal));
       if (f.sleeping) { f.zzzTimer -= rawDt; if (f.zzzTimer <= 0) { f.zzzTimer = 1.4; const sp = worldToScreen(f.x, f.y + 0.5 * scNow, f.z); zzzList.push({ x: sp.x, y: sp.y, life: 1.0 }); } }
@@ -808,7 +870,11 @@ window.Pecera = window.Pecera || {};
           }
         }
         else if (nearMate && !f.sleeping) { dvx = (nearMate.x - f.x) * 1.1; dvy = f.isBottomWalker ? 0 : (nearMate.y - f.y) * 1.1; dvz = (nearMate.z - f.z) * 1.1; if (mateD < 1.1) { f.vida.libido = 0; nearMate.vida.libido = 0; f.vida.breedCooldown = 22; nearMate.vida.breedCooldown = 22; spawnEggBetween(f, nearMate); } }
-        else if (f.sleeping) { dvx = Math.cos(f.phase * 0.25) * 0.15; dvy = ((BOUNDS.yBot + 0.85) - f.y) * 0.45; }
+        else if (f.sleeping) {
+          const sleepY = BOUNDS.yBot + 0.72 + (fi % 4) * 0.34;
+          dvx = Math.cos(f.phase * 0.25 + fi) * 0.20;
+          dvy = f.isBottomWalker ? 0 : (sleepY - f.y) * 0.45;
+        }
         else if (neuralSteer) { dvx = neuralSteer.vx; dvy = neuralSteer.vy; dvz = neuralSteer.vz; }
         else {
           f.wanderT -= dt * (1 + mus.intensity); if (f.wanderT <= 0) { f.wanderT = 1.6 + Math.random() * 2; const ang = Math.atan2(f.vz, f.vx) + (Math.random() - 0.5) * (1.6 + mus.intensity); dvx = Math.cos(ang) * spd; dvz = Math.sin(ang) * spd * 0.7; dvy = f.isBottomWalker ? 0 : (Math.random() - 0.5) * (0.6 + mus.intensity * 0.6); }
@@ -902,26 +968,75 @@ window.Pecera = window.Pecera || {};
     }
 
     if (mode === 'tank') {
-      for (let i = 0; i < fishes.length; i++) for (let j = i + 1; j < fishes.length; j++) {
-        const a = fishes[i], b = fishes[j]; if (a.dyingTimer > 0 || b.dyingTimer > 0 || a.beingEaten || b.beingEaten || a.inBrawl || b.inBrawl || a.isWallCrawler || b.isWallCrawler) continue;
-        const eatingBusy = !!(a._nearFood || b._nearFood || a.swallowingFood || b.swallowingFood);
-        const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, d = Math.hypot(dx, dy, dz) || 0.001, md = (a.radius * V.getStageScale(a.vida) * (a.sizeGene || 1) + b.radius * V.getStageScale(b.vida) * (b.sizeGene || 1)) * TANK_SCALE * 1.15;
-        if (d < md * 1.6 && !eatingBusy) { const nx = dx / d, ny = dy / d, nz = dz / d, st = (1 - d / (md * 1.6)) * 4.5 * dt; a.vx -= nx * st; a.vz -= nz * st * 1.4; b.vx += nx * st; b.vz += nz * st * 1.4; if (!a.isBottomWalker) a.vy -= ny * st; if (!b.isBottomWalker) b.vy += ny * st; }
-        if (d < md) { const nx = dx / d, ny = dy / d, nz = dz / d, ov = (md - d) * (eatingBusy ? 0.18 : 0.52); a.x -= nx * ov; a.z -= nz * ov; b.x += nx * ov; b.z += nz * ov; if (!a.isBottomWalker) a.y -= ny * ov; if (!b.isBottomWalker) b.y += ny * ov; }
+      for (const rf of remoteFishes) {
+        rf.rig.root.visible = true;
+        animateRemoteFish(rf, rawDt, mus, wx, musicAwake);
       }
-      for (const f of fishes) {
+
+      const scaleMult = getRoomScaleMult();
+      const allPool = [...fishes, ...remoteFishes];
+      for (let i = 0; i < allPool.length; i++) for (let j = i + 1; j < allPool.length; j++) {
+        const a = allPool[i], b = allPool[j];
+        if (a.dyingTimer > 0 || b.dyingTimer > 0 || a.beingEaten || b.beingEaten || a.inBrawl || b.inBrawl || a.isWallCrawler || b.isWallCrawler) continue;
+        const eatingBusy = !!((!a.isRemote && (a._nearFood || a.swallowingFood)) || (!b.isRemote && (b._nearFood || b.swallowingFood)));
+        const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, d = Math.hypot(dx, dy, dz) || 0.001;
+        const md = ((a.radius || 0.75) * V.getStageScale(a.vida) * (a.sizeGene || 1) + (b.radius || 0.75) * V.getStageScale(b.vida) * (b.sizeGene || 1)) * TANK_SCALE * scaleMult * 1.15;
+
+        if (d < md * 1.6 && !eatingBusy) {
+          const nx = dx / d, ny = dy / d, nz = dz / d, st = (1 - d / (md * 1.6)) * 4.5 * dt;
+          if (!a.isRemote) { a.vx -= nx * st; a.vz -= nz * st * 1.4; if (!a.isBottomWalker) a.vy -= ny * st; }
+          else { a.sepX -= nx * st * 0.25; a.sepZ -= nz * st * 0.25; }
+          if (!b.isRemote) { b.vx += nx * st; b.vz += nz * st * 1.4; if (!b.isBottomWalker) b.vy += ny * st; }
+          else { b.sepX += nx * st * 0.25; b.sepZ += nz * st * 0.25; }
+        }
+        if (d < md) {
+          const nx = dx / d, ny = dy / d, nz = dz / d, ov = (md - d) * (eatingBusy ? 0.18 : 0.48);
+          if (!a.isRemote) { a.x -= nx * ov; a.z -= nz * ov; if (!a.isBottomWalker) a.y -= ny * ov; }
+          else { a.sepX -= nx * ov; a.sepZ -= nz * ov; if (!a.isBottomWalker) a.sepY -= ny * ov; }
+          if (!b.isRemote) { b.x += nx * ov; b.z += nz * ov; if (!b.isBottomWalker) b.y += ny * ov; }
+          else { b.sepX += nx * ov; b.sepZ += nz * ov; if (!b.isBottomWalker) b.sepY += ny * ov; }
+        }
+
+        // Interaccion social entre peces locales y visitantes
+        if (a.isRemote !== b.isRemote && d < md * 1.35 && !a.sleeping && !b.sleeping && (a._socialCd || 0) <= 0 && (b._socialCd || 0) <= 0) {
+          a._socialCd = 6.5; b._socialCd = 6.5;
+          const loc = a.isRemote ? b : a, rem = a.isRemote ? a : b;
+          const mx = (loc.x + rem.x) / 2, my = (loc.y + rem.y) / 2, mz = (loc.z + rem.z) / 2;
+          if (COM.isPeacefulRule()) {
+            loc.mood = 'happy'; loc.moodT = 1.8; rem.mood = 'happy'; rem.moodT = 1.8;
+            spawnHeart(mx, my + 0.35, mz);
+          } else {
+            const agg = loc.isPredator || loc.kind === 'pinzas' || loc.kind === 'pucho' || rem.kind === 'depredador' || rem.kind === 'pinzas' || rem.kind === 'pucho';
+            if (agg) {
+              loc.mood = 'mad'; loc.moodT = 1.6; rem.mood = 'mad'; rem.moodT = 1.6;
+              if (loc.rig.bigClaw) loc.clackTimer = 0.7;
+              if (rem.rig.bigClaw) rem.clackTimer = 0.7;
+              S.playSfx('clack');
+              spawnParticle(mx, my, mz, 0xffe347, 0.075, 0.85);
+              const nx = (loc.x - rem.x) / (d || 1);
+              loc.vx += nx * 1.6; rem.sepX -= nx * 0.45;
+            }
+          }
+        }
+      }
+
+      for (const f of allPool) {
         if (f.dyingTimer > 0 || f.beingEaten || f.inBrawl || f.isWallCrawler) continue;
         for (const o of propObs) {
           if (f.y > o.y + 1.0) continue;
           const bdx = f.x - o.x, bdz = f.z - o.z, bDist = Math.hypot(bdx, bdz) || 0.001, bm = f.isBottomWalker ? 1.05 : 0.90;
-          if (bDist < bm * 1.45) { const st = (1 - bDist / (bm * 1.45)) * 6.0 * dt; f.vx += (bdx / bDist) * st; f.vz += (bdz / bDist) * st * 1.5; }
-          if (bDist < bm) { const nx = bdx / bDist, nz = bdz / bDist, pu = bm - bDist; f.x += nx * pu; f.z += nz * pu; }
+          if (!f.isRemote && bDist < bm * 1.45) { const st = (1 - bDist / (bm * 1.45)) * 6.0 * dt; f.vx += (bdx / bDist) * st; f.vz += (bdz / bDist) * st * 1.5; }
+          if (bDist < bm) {
+            const nx = bdx / bDist, nz = bdz / bDist, pu = bm - bDist;
+            if (!f.isRemote) { f.x += nx * pu; f.z += nz * pu; }
+            else { f.sepX += nx * pu; f.sepZ += nz * pu; }
+          }
         }
       }
       for (const f of fishes) clampFishToTank(f);
       for (const rf of remoteFishes) {
-        rf.rig.root.visible = true;
-        animateRemoteFish(rf, rawDt, mus, wx, musicAwake);
+        rf.x = rf.baseX + rf.sepX; rf.y = rf.baseY + rf.sepY; rf.z = rf.baseZ + rf.sepZ;
+        clampFishToTank(rf);
       }
     } else {
       remoteFishes.forEach(rf => { rf.rig.root.visible = false; });

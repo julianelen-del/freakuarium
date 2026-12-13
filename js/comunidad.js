@@ -55,17 +55,23 @@ window.Pecera = window.Pecera || {};
   function getRemoteFishesSnapshot() {
     if (currentRoom === 'personal') return [];
     pruneRemotePeers();
+    const peers = Array.from(remotePeers.entries()).filter(([cid, p]) => cid !== clientId && Array.isArray(p.fishes) && p.fishes.length);
+    if (!peers.length) return [];
+    const maxTotal = 6;
+    const perPeer = peers.length === 1 ? 4 : Math.max(2, Math.floor(maxTotal / peers.length));
     const out = [];
-    for (const [cid, peer] of remotePeers.entries()) {
-      if (cid === clientId || !Array.isArray(peer.fishes)) continue;
+    for (const [cid, peer] of peers) {
+      let count = 0;
       for (const f of peer.fishes) {
         if (!f || !f.genome) continue;
         out.push(Object.assign({}, f, {
           remoteKey: `${cid}__${f.id || f.name}`,
           owner: peer.owner || 'Amigo'
         }));
-        if (out.length >= 18) return out;
+        count++;
+        if (count >= perPeer || out.length >= maxTotal) break;
       }
+      if (out.length >= maxTotal) break;
     }
     return out;
   }
